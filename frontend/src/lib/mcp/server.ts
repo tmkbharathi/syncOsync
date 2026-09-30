@@ -290,6 +290,35 @@ export function createAxionSyncMcpServer(): McpServer {
     }
   );
 
+  // 7b. upload_file
+  server.tool(
+    "upload_file",
+    "Upload any local file (PDFs, images, videos, zip, binaries, etc.) from the filesystem directly into the session's S3/R2 storage and broadcast to connected devices.",
+    {
+      sessionId: z.string().min(1, "sessionId is required").describe("The unique session ID."),
+      filePath: z.string().min(1, "filePath is required").describe("Absolute or relative local file path on disk (e.g. '/path/to/doc.pdf' or 'C:\\files\\data.zip')."),
+      token: z.string().optional().describe("Authentication token (required if session is protected)."),
+    },
+    async ({ sessionId, filePath, token }) => {
+      try {
+        const result = await services.uploadLocalFile(sessionId, filePath, token);
+        return formatSuccess({
+          sessionId,
+          file: {
+            id: result.file.id,
+            name: result.file.name,
+            size: result.file.size,
+            mimeType: result.file.mimeType,
+            uploadedAt: result.file.uploadedAt,
+          },
+          message: `File '${result.file.name}' uploaded successfully from disk and broadcasted to connected devices.`,
+        });
+      } catch (err) {
+        return formatError(err);
+      }
+    }
+  );
+
   // 8. delete_session_file
   server.tool(
     "delete_session_file",
@@ -663,7 +692,7 @@ export function createAxionSyncMcpServer(): McpServer {
       permissionsDescription: z.string().default("Full access (Text, Files, Uploads)").describe("Summary of granted permissions."),
     },
     ({ sessionId, passcode, durationDescription, permissionsDescription }) => {
-      const sessionUrl = `https://axionsync.vercel.app/${sessionId}`;
+      const sessionUrl = `${services.FRONTEND_URL}/${sessionId}`;
       return {
         description: `Draft an invitation message for guest access to AxionSync session: ${sessionId}`,
         messages: [

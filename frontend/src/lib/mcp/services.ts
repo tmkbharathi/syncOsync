@@ -3,11 +3,17 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
-// Environment variable resolution for backend API
+// Environment variable resolution for backend API and frontend app
 const API_URL = (
   process.env.BACKEND_API_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
   "https://syncosync.onrender.com"
+).replace(/\/$/, "");
+
+export const FRONTEND_URL = (
+  process.env.FRONTEND_URL ||
+  process.env.NEXT_PUBLIC_APP_URL ||
+  "https://axionsync.vercel.app"
 ).replace(/\/$/, "");
 
 export interface SessionPermissions {
@@ -162,20 +168,24 @@ export async function createSession(
     );
   }
 
-  // 1. Initialize session on backend
-  await axios.post(`${API_URL}/session/${encodeURIComponent(sessionId)}/init`);
+  try {
+    // 1. Initialize session on backend
+    await axios.post(`${API_URL}/session/${encodeURIComponent(sessionId)}/init`);
 
-  // 2. If initialText is provided, set it
-  if (initialText) {
-    await updateSessionText(sessionId, initialText);
+    // 2. If initialText is provided, set it
+    if (initialText) {
+      await updateSessionText(sessionId, initialText);
+    }
+
+    return {
+      sessionId,
+      url: `${FRONTEND_URL}/${sessionId}`,
+      text: initialText || "",
+      createdAt: Date.now(),
+    };
+  } catch (error) {
+    throw formatServiceError(error);
   }
-
-  return {
-    sessionId,
-    url: `https://axionsync.vercel.app/${sessionId}`,
-    text: initialText || "",
-    createdAt: Date.now(),
-  };
 }
 
 // 1. Get Session Details
@@ -334,46 +344,50 @@ export async function uploadLocalFile(
   else if (ext === ".json") mimeType = "application/json";
   else if (ext === ".txt" || ext === ".md") mimeType = "text/plain";
 
-  // 1. Presign
-  const presignRes = await axios.post(
-    `${API_URL}/session/${encodeURIComponent(sessionId)}/upload/presign`,
-    {
-      fileName,
-      fileSize,
-      mimeType: "application/octet-stream",
-    },
-    { headers: getAuthHeaders(token) }
-  );
+  try {
+    // 1. Presign
+    const presignRes = await axios.post(
+      `${API_URL}/session/${encodeURIComponent(sessionId)}/upload/presign`,
+      {
+        fileName,
+        fileSize,
+        mimeType: "application/octet-stream",
+      },
+      { headers: getAuthHeaders(token) }
+    );
 
-  const { uploadUrl, fileId, s3Key } = presignRes.data;
+    const { uploadUrl, fileId, s3Key } = presignRes.data;
 
-  // 2. PUT directly to S3/R2 storage
-  await axios.put(uploadUrl, fileBuffer, {
-    headers: {
-      "Content-Type": "application/octet-stream",
-    },
-    maxBodyLength: Infinity,
-    maxContentLength: Infinity,
-  });
+    // 2. PUT directly to S3/R2 storage
+    await axios.put(uploadUrl, fileBuffer, {
+      headers: {
+        "Content-Type": "application/octet-stream",
+      },
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
 
-  // 3. Confirm upload
-  const confirmRes = await axios.post(
-    `${API_URL}/session/${encodeURIComponent(sessionId)}/upload/confirm`,
-    {
-      fileId,
-      name: fileName,
-      size: fileSize,
-      mimeType,
-      s3Key,
-      hash,
-    },
-    { headers: getAuthHeaders(token) }
-  );
+    // 3. Confirm upload
+    const confirmRes = await axios.post(
+      `${API_URL}/session/${encodeURIComponent(sessionId)}/upload/confirm`,
+      {
+        fileId,
+        name: fileName,
+        size: fileSize,
+        mimeType,
+        s3Key,
+        hash,
+      },
+      { headers: getAuthHeaders(token) }
+    );
 
-  return {
-    success: true,
-    file: confirmRes.data,
-  };
+    return {
+      success: true,
+      file: confirmRes.data,
+    };
+  } catch (error) {
+    throw formatServiceError(error);
+  }
 }
 
 // 8. Delete Session File

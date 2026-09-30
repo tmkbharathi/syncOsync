@@ -6,7 +6,7 @@ AxionSync includes a built-in [Model Context Protocol (MCP)](https://modelcontex
 
 ## 🛠️ Features & Capabilities
 
-The server exposes **14 MCP Tools**, **4 MCP Resources**, and **3 MCP Prompts**:
+The server exposes **16 MCP Tools**, **4 MCP Resources**, and **3 MCP Prompts**:
 
 ### Tools
 | Tool Name | Description |
@@ -18,6 +18,7 @@ The server exposes **14 MCP Tools**, **4 MCP Resources**, and **3 MCP Prompts**:
 | `clear_clipboard_text` | Clear session clipboard |
 | `list_session_files` | List files shared in the workspace |
 | `get_file_download_url` | Obtain temporary presigned download URL for a file |
+| `upload_file` | Upload any local file (PDFs, images, videos, zip, binaries, etc.) from disk to storage |
 | `upload_text_file` | Upload text, markdown, or code directly to S3/R2 storage |
 | `delete_session_file` | Remove a file from the session |
 | `unlock_session` | Authenticate with a master passcode or guest passcode |
