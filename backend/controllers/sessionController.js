@@ -61,8 +61,17 @@ async function unlockSession(req, res) {
 
   const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
   
-  // 1. Check Master Admin Password
-  if (ADMIN_PASSWORD && password === ADMIN_PASSWORD) {
+  // 1. Check Master Admin Password using timing-safe comparison
+  let isMasterValid = false;
+  if (ADMIN_PASSWORD && typeof password === "string") {
+    const inputBuf = Buffer.from(password);
+    const targetBuf = Buffer.from(ADMIN_PASSWORD);
+    if (inputBuf.length === targetBuf.length && crypto.timingSafeEqual(inputBuf, targetBuf)) {
+      isMasterValid = true;
+    }
+  }
+
+  if (isMasterValid) {
     const token = crypto.randomBytes(16).toString("hex");
     const tokenKey = `session:${sessionId}:token`;
     await redis.set(tokenKey, token, "EX", 86400);
@@ -511,7 +520,12 @@ async function confirmUpload(req, res, io) {
 async function downloadFile(req, res) {
   try {
     const s3Key = req.query.s3Key;
-    if (!s3Key) return res.status(400).json({ error: "Missing s3Key" });
+    if (!s3Key || typeof s3Key !== "string") return res.status(400).json({ error: "Missing s3Key" });
+
+    // Prevent path traversal
+    if (s3Key.includes("..") || s3Key.includes("\\")) {
+      return res.status(400).json({ error: "Invalid S3 key: path traversal detected." });
+    }
 
     const sessionId = s3Key.split("/")[0];
     if (!sessionId || s3Key.indexOf("/") === -1) {
@@ -534,6 +548,22 @@ async function downloadFile(req, res) {
       if (!isValid) {
         return res.status(401).json({ error: "Unauthorized access. Passcode required." });
       }
+    }
+
+    // Verify file actually exists in this session's file list
+    const filesKey = `session:${sessionId}:files`;
+    const filesRaw = await redis.lrange(filesKey, 0, -1);
+    const fileExists = filesRaw.some(f => {
+      try {
+        const parsed = JSON.parse(f);
+        return parsed.s3Key === s3Key;
+      } catch (e) {
+        return false;
+      }
+    });
+
+    if (!fileExists) {
+      return res.status(404).json({ error: "File not found in this session." });
     }
 
     const { client, bucket } = getStorageClientAndBucket(sessionId);

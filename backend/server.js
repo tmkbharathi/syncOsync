@@ -6,6 +6,7 @@ const cors = require("cors");
 const cron = require("node-cron");
 
 const rateLimit = require("express-rate-limit");
+const helmet = require("helmet");
 
 // Import modular configurations and jobs
 const getSessionRouter = require("./routes/sessionRoutes");
@@ -22,10 +23,16 @@ app.set("trust proxy", 1);
 const PORT = process.env.PORT || 3001;
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:3000";
 
+// Security Headers
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: "cross-origin" },
+  crossOriginEmbedderPolicy: false
+}));
+
 // Rate Limiters
 const unlockLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 150,
+  max: 20, // Tightened brute force protection
   message: { error: "Too many passcode unlock attempts. Please try again after 15 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
@@ -59,9 +66,10 @@ app.use("/session/:sessionId/unlock", unlockLimiter);
 app.use("/session/:sessionId/upload/presign", presignLimiter);
 app.use(generalLimiter);
 
-// Global Request Logger
+// Global Request Logger (safe path sanitization)
 app.use((req, res, next) => {
-  console.log(`[DEBUG] ${new Date().toISOString()} ${req.method} ${req.url}`);
+  const safePath = req.path || req.url.split("?")[0];
+  console.log(`[DEBUG] ${new Date().toISOString()} ${req.method} ${safePath}`);
   next();
 });
 

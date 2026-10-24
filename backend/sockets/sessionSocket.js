@@ -117,8 +117,18 @@ function registerSessionHandlers(io, socket) {
   });
 
   socket.on("delete_file", async ({ sessionId: rawSessionId, file }) => {
+    if (!file || !file.id || !file.s3Key || typeof file.s3Key !== "string") {
+      return;
+    }
+
     const sessionId = (rawSessionId && rawSessionId !== process.env.ADMIN_SESSION_ID) ? rawSessionId.toUpperCase() : rawSessionId;
     const isAdminSession = sessionId === process.env.ADMIN_SESSION_ID;
+
+    // Prevent path traversal or mismatched session S3 keys
+    if (file.s3Key.includes("..") || !file.s3Key.startsWith(`${sessionId}/`)) {
+      console.warn(`[SECURITY] Rejected delete_file: s3Key '${file.s3Key}' does not match session '${sessionId}'`);
+      return socket.emit("error", { message: "Invalid file storage reference." });
+    }
 
     if (isAdminSession && socket.permissions) {
       if (socket.permissions.allowFiles === false || socket.permissions.allowUploads === false) {
@@ -127,23 +137,36 @@ function registerSessionHandlers(io, socket) {
     }
 
     try {
+      const filesKey = `session:${sessionId}:files`;
+      const filesRaw = await redis.lrange(filesKey, 0, -1);
+      
+      let verifiedFileStr = null;
+      let verifiedFile = null;
+      for (const f of filesRaw) {
+        try {
+          const parsed = JSON.parse(f);
+          if (parsed.id === file.id && parsed.s3Key === file.s3Key) {
+            verifiedFileStr = f;
+            verifiedFile = parsed;
+            break;
+          }
+        } catch (e) {}
+      }
+
+      if (!verifiedFile) {
+        console.warn(`[SECURITY] File ${file.id} not found in session ${sessionId} Redis record`);
+        return socket.emit("error", { message: "File not found in this session." });
+      }
+
       const { client, bucket } = getStorageClientAndBucket(sessionId);
       await client.send(new DeleteObjectCommand({
         Bucket: bucket,
-        Key: file.s3Key
+        Key: verifiedFile.s3Key
       }));
 
-      const filesKey = `session:${sessionId}:files`;
-      const filesRaw = await redis.lrange(filesKey, 0, -1);
-      const fileStr = filesRaw.find(f => {
-        try { return JSON.parse(f).id === file.id; } catch { return false; }
-      });
-      if (fileStr) {
-        await redis.lrem(filesKey, 1, fileStr);
-      }
-
+      await redis.lrem(filesKey, 1, verifiedFileStr);
       await redis.set(`session:${sessionId}:last_active`, Date.now().toString());
-      io.to(sessionId).emit("file_deleted", file.id);
+      io.to(sessionId).emit("file_deleted", verifiedFile.id);
     } catch (err) {
       console.error("Delete error:", err);
     }
